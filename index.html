@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--
+═══════════════════════════════════════════════════════
+DRISHTI — Real-Time Emotion Detection
+Sanskrit for "sight" / "vision"
+
+WHAT THIS FILE DOES:
+1. Opens your webcam
+2. Detects your face in real-time
+3. Classifies your emotion (happy, sad, angry, etc.)
+4. Shows confidence scores for each emotion
+5. All running in the browser — no server needed
+
+HOW IT WORKS (same concept as your ML projects):
+- Input: video frame (like input data in fraud detection)
+- Model: pre-trained neural network (like your FinBERT model)
+- Output: emotion probabilities (like sentiment scores)
+- Display: real-time dashboard (like your AUREUM charts)
+
+TECH STACK:
+- face-api.js: Pre-trained deep learning models for face detection
+  Built on TensorFlow.js (TensorFlow running in the browser)
+- HTML/CSS/JS: Frontend (same as your GAUGE dashboard)
+═══════════════════════════════════════════════════════
+-->
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>DRISHTI — Real-Time Emotion Detection</title>
+
+<!--
+LOADING FONTS:
+Same Outfit font you used in GAUGE and AUREUM.
+Consistency across projects = professional brand.
+-->
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<!--
+LOADING face-api.js:
+This is the ML library that does face detection.
+It's built on top of TensorFlow.js
+Think of it like importing sklearn in Python:
+  from sklearn.ensemble import GradientBoostingRegressor
+Same idea — someone built the hard stuff, we use it.
+
+The 'defer' attribute means: "download this but don't run it
+until the HTML page is fully loaded." This prevents errors
+where the code tries to use HTML elements that don't exist yet.
+-->
+<script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+<style>
+/*
+═══════════════════════════════════════════════════════
+CSS — How everything LOOKS
+═══════════════════════════════════════════════════════
+
+CSS works like this:
+  selector { property: value; }
+
+  selector = WHAT to style (element, class, or id)
+  property = WHICH aspect to change (color, size, position)
+  value = WHAT to change it to (red, 20px, center)
+
+  .className = targets elements with class="className"
+  #idName = targets element with id="idName"
+  tagName = targets all elements of that type (body, h1, div)
+*/
+
+/* Apply to EVERYTHING on the page */
+*{
+  box-sizing:border-box;  /* padding included in width calculations */
+  margin:0;               /* remove default spacing */
+  padding:0;              /* remove default spacing */
+}
+
+/* The page body — dark background like all your projects */
+body{
+  font-family:'Outfit',sans-serif;
+  background:#0a0a0f;     /* very dark, almost black */
+  color:#fff;
+  min-height:100vh;        /* at least full screen height */
+  overflow-x:hidden;       /* no horizontal scrolling */
+}
+
+/* Custom scrollbar — thin and gold, matches AUREUM */
+::-webkit-scrollbar{width:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(139,92,246,0.3);border-radius:10px}
+
+/*
+ANIMATIONS:
+@keyframes defines a reusable animation.
+Think of it like defining a function in Python:
+  def fadeUp(): ...
+Then you call it on elements with: animation: fadeUp 0.8s
+*/
+@keyframes fadeUp{
+  from{opacity:0;transform:translateY(20px)}  /* start: invisible, 20px below */
+  to{opacity:1;transform:translateY(0)}        /* end: visible, normal position */
+}
+@keyframes pulse{
+  0%,100%{opacity:1}
+  50%{opacity:0.4}  /* breathe in/out effect */
+}
+@keyframes glow{
+  0%,100%{box-shadow:0 0 20px rgba(139,92,246,0.15)}
+  50%{box-shadow:0 0 40px rgba(139,92,246,0.3)}
+}
+/* Scanning line that moves across the video */
+@keyframes scan{
+  0%{top:0}
+  100%{top:100%}
+}
+
+/*
+NAVIGATION BAR:
+position:fixed = stays at top even when scrolling
+z-index:100 = sits on top of everything else
+backdrop-filter:blur = frosted glass effect
+*/
+.nav{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  background:rgba(10,10,15,0.9);
+  backdrop-filter:blur(20px);
+  padding:12px 32px;
+  display:flex;                    /* flexbox layout */
+  justify-content:space-between;   /* push items to left and right */
+  align-items:center;              /* vertically center items */
+  border-bottom:1px solid rgba(255,255,255,0.06);
+}
+.nav-left{display:flex;align-items:center;gap:10px}
+.nav-logo{
+  width:32px;height:32px;border-radius:8px;
+  background:linear-gradient(135deg,#8b5cf6,#a78bfa);  /* purple gradient */
+  display:flex;align-items:center;justify-content:center;
+  font-size:14px;font-weight:800;color:#0a0a0f;
+}
+.nav-badge{
+  padding:4px 12px;border-radius:14px;font-size:9px;
+  font-weight:600;letter-spacing:0.5px;
+}
+
+/* Main container — centers content with max width */
+.container{
+  max-width:1100px;
+  margin:0 auto;          /* center horizontally */
+  padding:80px 24px 40px; /* top padding for fixed nav */
+}
+
+/* Hero section — the big title area */
+.hero{text-align:center;padding:30px 0 24px}
+.hero-badge{
+  display:inline-block;padding:6px 16px;border-radius:20px;
+  font-size:10px;font-weight:600;letter-spacing:1.5px;
+  background:rgba(139,92,246,0.1);
+  border:1px solid rgba(139,92,246,0.2);
+  color:#a78bfa;margin-bottom:14px;
+}
+
+/*
+CARD COMPONENT:
+Reusable box with subtle background and border.
+backdrop-filter:blur = frosted glass effect
+transition = smooth animation when hovering
+*/
+.card{
+  background:rgba(255,255,255,0.02);
+  border:1px solid rgba(255,255,255,0.06);
+  border-radius:14px;padding:20px;
+  margin-bottom:14px;
+  transition:border-color 0.3s;
+}
+.card:hover{border-color:rgba(255,255,255,0.12)}
+.card-label{
+  font-size:9px;text-transform:uppercase;
+  letter-spacing:1.5px;color:rgba(255,255,255,0.25);
+  margin-bottom:10px;
+}
+
+/*
+VIDEO CONTAINER:
+position:relative allows us to overlay the canvas
+(where face detection boxes are drawn) on top of the video.
+*/
+.video-wrap{
+  position:relative;
+  width:100%;
+  border-radius:12px;
+  overflow:hidden;          /* clips video corners to rounded shape */
+  background:#000;
+  aspect-ratio:16/9;        /* maintains widescreen shape */
+}
+.video-wrap video{
+  width:100%;height:100%;
+  object-fit:cover;          /* fill the container, crop if needed */
+  transform:scaleX(-1);     /* mirror the video (selfie mode) */
+}
+/* Canvas sits ON TOP of video — we draw face boxes here */
+.video-wrap canvas{
+  position:absolute;top:0;left:0;
+  width:100%;height:100%;
+  transform:scaleX(-1);     /* mirror to match video */
+}
+/* Scanning line overlay — purely decorative */
+.scan-line{
+  position:absolute;top:0;left:0;right:0;
+  height:2px;
+  background:linear-gradient(90deg,transparent,rgba(139,92,246,0.5),transparent);
+  animation:scan 3s linear infinite;
+  pointer-events:none;       /* clicks pass through */
+  z-index:5;
+}
+/* Corner brackets on the video — techy look */
+.corner{position:absolute;width:20px;height:20px;z-index:5;pointer-events:none}
+.corner-tl{top:10px;left:10px;border-top:2px solid rgba(139,92,246,0.5);border-left:2px solid rgba(139,92,246,0.5)}
+.corner-tr{top:10px;right:10px;border-top:2px solid rgba(139,92,246,0.5);border-right:2px solid rgba(139,92,246,0.5)}
+.corner-bl{bottom:10px;left:10px;border-bottom:2px solid rgba(139,92,246,0.5);border-left:2px solid rgba(139,92,246,0.5)}
+.corner-br{bottom:10px;right:10px;border-bottom:2px solid rgba(139,92,246,0.5);border-right:2px solid rgba(139,92,246,0.5)}
+
+/*
+EMOTION BAR:
+Shows confidence level for each emotion.
+The inner bar width is set dynamically by JavaScript.
+transition:width 0.3s = smooth animation when width changes
+*/
+.emotion-bar{
+  margin-bottom:8px;
+}
+.emotion-bar-label{
+  display:flex;justify-content:space-between;
+  margin-bottom:3px;
+}
+.emotion-bar-label span:first-child{
+  font-size:12px;color:rgba(255,255,255,0.6);font-weight:500;
+}
+.emotion-bar-label span:last-child{
+  font-size:11px;font-weight:700;
+  font-family:'DM Mono',monospace;
+}
+.emotion-bar-track{
+  height:6px;border-radius:3px;
+  background:rgba(255,255,255,0.04);
+  overflow:hidden;
+}
+.emotion-bar-fill{
+  height:100%;border-radius:3px;
+  transition:width 0.3s ease;   /* smooth width animation */
+}
+
+/* Grid layouts */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px}
+
+/* Status indicator */
+.status{
+  display:flex;align-items:center;gap:6px;
+  font-size:11px;color:rgba(255,255,255,0.4);
+}
+.status-dot{
+  width:6px;height:6px;border-radius:50%;
+}
+.status-dot.active{background:#34d399;animation:pulse 2s infinite}
+.status-dot.loading{background:#fbbf24;animation:pulse 1s infinite}
+.status-dot.error{background:#f87171}
+
+/* Start button */
+.btn-start{
+  width:100%;padding:14px;border-radius:12px;border:none;
+  cursor:pointer;font-family:'Outfit',sans-serif;
+  font-size:15px;font-weight:700;
+  background:linear-gradient(135deg,#8b5cf6,#a78bfa);
+  color:#fff;transition:all 0.2s;
+  animation:glow 3s ease infinite;
+}
+.btn-start:hover{transform:translateY(-2px)}
+.btn-start:disabled{opacity:0.5;cursor:not-allowed;animation:none}
+
+/* Footer */
+.footer{
+  text-align:center;padding:24px 0;
+  border-top:1px solid rgba(255,255,255,0.04);
+  margin-top:20px;
+}
+</style>
+</head>
+<body>
+
+<!--
+═══════════════════════════════════════════════════════
+HTML STRUCTURE
+═══════════════════════════════════════════════════════
+HTML is like the skeleton of a body.
+Each element is a bone — it defines WHAT exists.
+CSS is the skin — HOW it looks.
+JavaScript is the muscles — WHAT it does.
+
+<div> = a container (like a box)
+<span> = inline text container
+<video> = a video element
+<canvas> = a drawing surface (where we draw face boxes)
+-->
+
+<!-- NAVIGATION BAR — fixed at top -->
+<div class="nav">
+  <div class="nav-left">
+    <!-- Logo -->
+    <div class="nav-logo">D</div>
+    <!-- Title -->
+    <span style="font-size:16px;font-weight:700;letter-spacing:2px">
+      <span style="color:#fff">DRISH</span><span style="color:#a78bfa">TI</span>
+    </span>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px">
+    <!-- Status badge — changes based on camera state -->
+    <div id="statusBadge" class="nav-badge" style="background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.2);color:#fbbf24">
+      &#9679; Waiting
+    </div>
+  </div>
+</div>
+
+<!-- MAIN CONTENT -->
+<div class="container">
+  
+  <!-- Hero Section -->
+  <div class="hero">
+    <div class="hero-badge">COMPUTER VISION &#x2022; DEEP LEARNING &#x2022; REAL-TIME</div>
+    <h1 style="font-size:clamp(26px,4vw,38px);font-weight:900;letter-spacing:-0.5px;margin-bottom:8px">
+      <span style="color:#fff">Real-Time </span>
+      <span style="color:#a78bfa">Emotion Detection</span>
+    </h1>
+    <p style="font-size:13px;color:rgba(255,255,255,0.35);max-width:480px;margin:0 auto;line-height:1.6">
+      Deep learning-powered facial emotion recognition running entirely in your browser. 
+      No data leaves your device.
+    </p>
+  </div>
+
+  <!-- Start Button (shown before camera starts) -->
+  <div id="startSection" style="text-align:center;margin-bottom:20px">
+    <button class="btn-start" id="startBtn" onclick="startDetection()">
+      &#x1F4F7; Enable Camera & Start Detection
+    </button>
+    <p style="font-size:10px;color:rgba(255,255,255,0.2);margin-top:8px">
+      Your camera feed stays on your device. Nothing is uploaded or stored.
+    </p>
+  </div>
+
+  <!-- Main Grid: Video + Results -->
+  <div class="grid2" id="mainGrid" style="display:none">
+    
+    <!-- Left: Video Feed -->
+    <div>
+      <div class="card" style="padding:12px">
+        <div class="card-label">Live Camera Feed</div>
+        <div class="video-wrap" id="videoWrap">
+          <!--
+          VIDEO ELEMENT:
+          'autoplay' = start playing immediately when source is set
+          'muted' = no audio (required for autoplay to work)
+          'playsinline' = play inline on mobile (not fullscreen)
+          
+          We DON'T set a src here. JavaScript will connect
+          the webcam stream to this element later.
+          -->
+          <video id="video" autoplay muted playsinline></video>
+          <!--
+          CANVAS:
+          An invisible drawing surface overlaid on the video.
+          JavaScript draws face detection boxes and labels here.
+          Think of it like a transparent sheet of paper on top
+          of a photograph — you can draw on the paper without
+          changing the photo underneath.
+          -->
+          <canvas id="overlay"></canvas>
+          <div class="scan-line"></div>
+          <div class="corner corner-tl"></div>
+          <div class="corner corner-tr"></div>
+          <div class="corner corner-bl"></div>
+          <div class="corner corner-br"></div>
+        </div>
+      </div>
+      
+      <!-- Stats below video -->
+      <div class="grid3">
+        <div class="card" style="text-align:center">
+          <div class="card-label">Faces Detected</div>
+          <div id="faceCount" style="font-size:28px;font-weight:800;font-family:'DM Mono',monospace;color:#a78bfa">0</div>
+        </div>
+        <div class="card" style="text-align:center">
+          <div class="card-label">Dominant Emotion</div>
+          <div id="dominantEmotion" style="font-size:16px;font-weight:700;color:#34d399">—</div>
+          <div id="dominantEmoji" style="font-size:28px;margin-top:4px">🔍</div>
+        </div>
+        <div class="card" style="text-align:center">
+          <div class="card-label">Confidence</div>
+          <div id="confidence" style="font-size:28px;font-weight:800;font-family:'DM Mono',monospace;color:#fbbf24">—</div>
+        </div>
+      </div>
+    </div>
+    
+    <!-- Right: Emotion Analysis -->
+    <div>
+      <!-- Emotion Bars -->
+      <div class="card" id="emotionCard">
+        <div class="card-label">Emotion Analysis — Real-Time</div>
+        
+        <!-- 
+        Each emotion gets a bar.
+        7 universal emotions defined by Paul Ekman (psychologist):
+        Happy, Sad, Angry, Fearful, Disgusted, Surprised, Neutral
+        
+        The id on each bar-fill lets JavaScript change the width
+        dynamically as the model predicts new emotions each frame.
+        -->
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F604; Happy</span>
+            <span id="happyVal" style="color:#34d399">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="happyBar" style="width:0%;background:linear-gradient(90deg,#34d399,#6ee7b7)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F622; Sad</span>
+            <span id="sadVal" style="color:#60a5fa">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="sadBar" style="width:0%;background:linear-gradient(90deg,#60a5fa,#93c5fd)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F621; Angry</span>
+            <span id="angryVal" style="color:#f87171">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="angryBar" style="width:0%;background:linear-gradient(90deg,#f87171,#fca5a5)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F628; Fearful</span>
+            <span id="fearfulVal" style="color:#c084fc">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="fearfulBar" style="width:0%;background:linear-gradient(90deg,#c084fc,#d8b4fe)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F922; Disgusted</span>
+            <span id="disgustedVal" style="color:#fb923c">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="disgustedBar" style="width:0%;background:linear-gradient(90deg,#fb923c,#fdba74)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F632; Surprised</span>
+            <span id="surprisedVal" style="color:#fbbf24">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="surprisedBar" style="width:0%;background:linear-gradient(90deg,#fbbf24,#fde68a)"></div>
+          </div>
+        </div>
+        
+        <div class="emotion-bar">
+          <div class="emotion-bar-label">
+            <span>&#x1F610; Neutral</span>
+            <span id="neutralVal" style="color:#94a3b8">0%</span>
+          </div>
+          <div class="emotion-bar-track">
+            <div class="emotion-bar-fill" id="neutralBar" style="width:0%;background:linear-gradient(90deg,#94a3b8,#cbd5e1)"></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- How It Works -->
+      <div class="card">
+        <div class="card-label">How DRISHTI Works</div>
+        <div style="font-size:11px;color:rgba(255,255,255,0.35);line-height:1.8">
+          <div style="margin-bottom:6px"><span style="color:#a78bfa;font-weight:600">1. Capture</span> — Webcam captures 30 frames per second</div>
+          <div style="margin-bottom:6px"><span style="color:#a78bfa;font-weight:600">2. Detect</span> — SSD MobileNet finds faces in each frame</div>
+          <div style="margin-bottom:6px"><span style="color:#a78bfa;font-weight:600">3. Landmarks</span> — 68 facial landmark points are mapped</div>
+          <div style="margin-bottom:6px"><span style="color:#a78bfa;font-weight:600">4. Classify</span> — CNN classifies expression into 7 emotions</div>
+          <div><span style="color:#a78bfa;font-weight:600">5. Display</span> — Results update in real-time on screen</div>
+        </div>
+      </div>
+      
+      <!-- Tech Stack -->
+      <div class="card">
+        <div class="card-label">Tech Stack</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.15);color:#a78bfa">TensorFlow.js</span>
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(52,211,153,0.08);border:1px solid rgba(52,211,153,0.15);color:#34d399">face-api.js</span>
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(96,165,250,0.08);border:1px solid rgba(96,165,250,0.15);color:#60a5fa">SSD MobileNet</span>
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.15);color:#fbbf24">CNN</span>
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(248,113,113,0.08);border:1px solid rgba(248,113,113,0.15);color:#f87171">WebRTC</span>
+          <span style="padding:4px 10px;border-radius:6px;font-size:10px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);color:rgba(255,255,255,0.4)">JavaScript</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:6px">
+      <div style="width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,#8b5cf6,#a78bfa);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#0a0a0f">D</div>
+      <span style="font-size:10px;font-weight:700;letter-spacing:1.5px;color:rgba(255,255,255,0.2)">DRISHTI</span>
+    </div>
+    <div style="font-size:9px;color:rgba(255,255,255,0.1)">
+      Real-Time Emotion Detection v1.0 | Computer Vision + Deep Learning | Built by Pavan Krishna
+    </div>
+    <div style="font-size:8px;color:rgba(255,255,255,0.06);margin-top:4px">
+      All processing happens locally. No data is sent to any server.
+    </div>
+  </div>
+</div>
+
+<!--
+═══════════════════════════════════════════════════════
+JAVASCRIPT — The Brain
+═══════════════════════════════════════════════════════
+
+This is where the actual logic lives.
+HTML = what exists on the page
+CSS = how it looks
+JavaScript = what it DOES
+
+Think of it like your Python code:
+  Python: model.predict(input_data) → result
+  JS:     faceapi.detectFace(video) → emotions
+
+Same concept, different language.
+-->
+<script>
+/*
+EMOJI MAP:
+Maps each emotion name to an emoji.
+Like a Python dictionary:
+  emoji_map = {"happy": "😄", "sad": "😢", ...}
+*/
+var EMOJIS = {
+  happy: "\u{1F604}",
+  sad: "\u{1F622}",
+  angry: "\u{1F621}",
+  fearful: "\u{1F628}",
+  disgusted: "\u{1F922}",
+  surprised: "\u{1F632}",
+  neutral: "\u{1F610}"
+};
+
+/*
+COLOR MAP:
+Each emotion gets a color for the face detection box.
+*/
+var COLORS = {
+  happy: "#34d399",
+  sad: "#60a5fa",
+  angry: "#f87171",
+  fearful: "#c084fc",
+  disgusted: "#fb923c",
+  surprised: "#fbbf24",
+  neutral: "#94a3b8"
+};
+
+/*
+MODEL URL:
+face-api.js needs pre-trained model files to work.
+These are neural network weights stored online.
+Like when you loaded FinBERT:
+  model = AutoModelForSequenceClassification.from_pretrained("ProsusAI/finbert")
+Same idea — downloading a pre-trained brain.
+
+We load 3 models:
+1. tinyFaceDetector — finds WHERE faces are (fast, lightweight)
+2. faceLandmark68Net — maps 68 points on the face (eyes, nose, mouth)
+3. faceExpressionNet — classifies the expression (the actual emotion prediction)
+*/
+var MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/";
+
+/*
+MAIN FUNCTION: startDetection()
+Called when user clicks the "Enable Camera" button.
+
+Steps:
+1. Load the 3 ML models (download the brain)
+2. Turn on the webcam (get the input data)
+3. Start the detection loop (predict on every frame)
+*/
+async function startDetection() {
+  /*
+  'async' means this function contains operations that WAIT.
+  Loading models takes time. Turning on camera takes time.
+  'await' means "wait for this to finish before continuing"
+  
+  Like in Python:
+    async def start():
+        await load_model()
+        await start_camera()
+  */
+  
+  var btn = document.getElementById("startBtn");
+  var statusBadge = document.getElementById("statusBadge");
+  
+  // Disable button while loading
+  btn.disabled = true;
+  btn.textContent = "Loading AI Models...";
+  statusBadge.innerHTML = "&#9679; Loading Models";
+  statusBadge.style.background = "rgba(251,191,36,0.1)";
+  statusBadge.style.borderColor = "rgba(251,191,36,0.2)";
+  statusBadge.style.color = "#fbbf24";
+  
+  try {
+    /*
+    STEP 1: Load the models
+    
+    face-api.js loads models from the URL we specified.
+    Each model is a neural network saved as JSON + binary weights.
+    
+    tinyFaceDetector: ~200KB — finds face locations
+    faceLandmark68Net: ~350KB — maps facial points
+    faceExpressionNet: ~500KB — classifies emotions
+    
+    Total: about 1MB. Compare to FinBERT at 500MB!
+    These models are optimised for browser/mobile use.
+    */
+    await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+    await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+    
+    btn.textContent = "Starting Camera...";
+    
+    /*
+    STEP 2: Turn on the webcam
+    
+    navigator.mediaDevices.getUserMedia() asks the browser
+    for permission to access the camera.
+    
+    A popup will appear: "This site wants to access your camera"
+    User clicks "Allow" → we get the video stream
+    User clicks "Block" → we get an error
+    
+    { video: {} } means "give me video, default settings"
+    You could specify: { video: { width: 1280, height: 720 } }
+    */
+    var stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+    
+    /*
+    Connect the webcam stream to the video element.
+    Like connecting a garden hose to a sprinkler:
+    stream = the water (video data)
+    video.srcObject = the sprinkler (display element)
+    */
+    var video = document.getElementById("video");
+    video.srcObject = stream;
+    
+    /*
+    Wait for the video to actually start playing.
+    We need the video dimensions to set up the canvas properly.
+    */
+    await new Promise(function(resolve) {
+      video.onloadedmetadata = function() {
+        resolve();
+      };
+    });
+    
+    // Show the main grid, hide the start button
+    document.getElementById("startSection").style.display = "none";
+    document.getElementById("mainGrid").style.display = "grid";
+    
+    // Update status
+    statusBadge.innerHTML = "&#9679; Active";
+    statusBadge.style.background = "rgba(52,211,153,0.1)";
+    statusBadge.style.borderColor = "rgba(52,211,153,0.2)";
+    statusBadge.style.color = "#34d399";
+    statusBadge.style.animation = "pulse 3s infinite";
+    
+    /*
+    STEP 3: Set up the canvas
+    
+    The canvas must be the same size as the video
+    so that when we draw face boxes, they line up correctly.
+    
+    faceapi.matchDimensions() handles this for us.
+    */
+    var canvas = document.getElementById("overlay");
+    var displaySize = { width: video.videoWidth, height: video.videoHeight };
+    faceapi.matchDimensions(canvas, displaySize);
+    
+    /*
+    STEP 4: Start the detection loop
+    
+    setInterval() runs a function repeatedly at a set interval.
+    200 means every 200 milliseconds (5 times per second).
+    
+    Why 200ms and not faster?
+    - 100ms = 10fps: smoother but uses more CPU
+    - 200ms = 5fps: good balance of smoothness and performance
+    - 500ms = 2fps: too laggy, bad user experience
+    
+    Each iteration:
+    1. Detect all faces in the current frame
+    2. Get landmarks for each face
+    3. Get emotion predictions for each face
+    4. Draw boxes and labels on the canvas
+    5. Update the emotion bars
+    */
+    setInterval(async function() {
+      /*
+      THE DETECTION PIPELINE:
+      
+      faceapi.detectAllFaces() → finds all faces
+      .withFaceLandmarks() → adds 68 facial points
+      .withFaceExpressions() → adds emotion scores
+      
+      This is like your ML pipeline:
+      tokenizer(text) → model(tokens) → softmax(logits) → predictions
+      Same pattern: input → process → output
+      */
+      var detections = await faceapi.detectAllFaces(
+        video, 
+        new faceapi.TinyFaceDetectorOptions({
+          inputSize: 320,      // input image size for the detector
+          scoreThreshold: 0.5  // minimum confidence to count as a face
+        })
+      ).withFaceLandmarks().withFaceExpressions();
+      
+      /*
+      Resize detections to match the display size.
+      The model works on a smaller internal resolution,
+      so we need to scale the coordinates to match
+      the actual video display size.
+      */
+      var resized = faceapi.resizeResults(detections, displaySize);
+      
+      // Clear the canvas (erase previous frame's drawings)
+      var ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Update face count
+      document.getElementById("faceCount").textContent = resized.length;
+      
+      if (resized.length > 0) {
+        /*
+        FOR EACH DETECTED FACE:
+        
+        resized[0] = first face detected
+        .expressions = object with 7 emotion scores
+          e.g., { happy: 0.85, sad: 0.02, angry: 0.01, ... }
+        
+        These scores are like your FinBERT output:
+          { positive: 0.68, negative: 0.12, neutral: 0.20 }
+        
+        Sum of all scores = 1.0 (they're probabilities from softmax)
+        */
+        var face = resized[0];
+        var expressions = face.expressions;
+        var box = face.detection.box;
+        
+        /*
+        Find the dominant emotion.
+        
+        Object.entries() converts {happy: 0.85, sad: 0.02} into
+        [["happy", 0.85], ["sad", 0.02]]
+        
+        .sort() arranges by value, highest first
+        [0] picks the first one (highest)
+        
+        Same as: predicted = labels[torch.argmax(probabilities)]
+        in your FinBERT code!
+        */
+        var sorted = Object.entries(expressions).sort(function(a, b) {
+          return b[1] - a[1];
+        });
+        var dominant = sorted[0][0];
+        var conf = sorted[0][1];
+        var color = COLORS[dominant] || "#a78bfa";
+        
+        // Draw face detection box
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(box.x, box.y, box.width, box.height);
+        
+        // Draw emotion label above the box
+        ctx.fillStyle = color;
+        ctx.font = "bold 14px Outfit";
+        var label = EMOJIS[dominant] + " " + dominant.toUpperCase() + " " + Math.round(conf * 100) + "%";
+        
+        // Background for label text (for readability)
+        var textWidth = ctx.measureText(label).width;
+        ctx.fillStyle = "rgba(0,0,0,0.7)";
+        ctx.fillRect(box.x, box.y - 24, textWidth + 12, 22);
+        ctx.fillStyle = color;
+        ctx.fillText(label, box.x + 6, box.y - 8);
+        
+        // Update the dominant emotion display
+        document.getElementById("dominantEmotion").textContent = dominant.toUpperCase();
+        document.getElementById("dominantEmotion").style.color = color;
+        document.getElementById("dominantEmoji").textContent = EMOJIS[dominant];
+        document.getElementById("confidence").textContent = Math.round(conf * 100) + "%";
+        document.getElementById("confidence").style.color = color;
+        
+        /*
+        UPDATE EMOTION BARS:
+        For each emotion, set the bar width to match the probability.
+        
+        expressions.happy = 0.85 → bar width = "85%"
+        
+        Same as when you showed FinBERT probabilities:
+        st.progress(r["positive"], text="Positive: 0.68")
+        */
+        var emotions = ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "neutral"];
+        emotions.forEach(function(emotion) {
+          var value = expressions[emotion] || 0;
+          var percent = Math.round(value * 100);
+          document.getElementById(emotion + "Bar").style.width = percent + "%";
+          document.getElementById(emotion + "Val").textContent = percent + "%";
+        });
+        
+      } else {
+        // No face detected — reset displays
+        document.getElementById("dominantEmotion").textContent = "No Face";
+        document.getElementById("dominantEmotion").style.color = "rgba(255,255,255,0.3)";
+        document.getElementById("dominantEmoji").textContent = "\u{1F50D}";
+        document.getElementById("confidence").textContent = "—";
+        document.getElementById("confidence").style.color = "rgba(255,255,255,0.3)";
+      }
+      
+    }, 200); // Run every 200ms (5 times per second)
+    
+  } catch (error) {
+    /*
+    ERROR HANDLING:
+    If camera access is denied or models fail to load.
+    
+    try/catch in JavaScript = try/except in Python
+    Same concept: try the risky code, catch the error if it fails.
+    */
+    console.error("Error:", error);
+    btn.disabled = false;
+    btn.textContent = "Error: " + error.message + " — Click to retry";
+    statusBadge.innerHTML = "&#9679; Error";
+    statusBadge.style.background = "rgba(248,113,113,0.1)";
+    statusBadge.style.borderColor = "rgba(248,113,113,0.2)";
+    statusBadge.style.color = "#f87171";
+  }
+}
+</script>
+
+</body>
+</html>
